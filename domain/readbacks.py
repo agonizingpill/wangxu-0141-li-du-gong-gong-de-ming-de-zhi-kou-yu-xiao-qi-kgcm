@@ -21,6 +21,23 @@ def current(conn, reference):
     ).fetchone()
 
 
+def claim_owner(conn, districts_ref, official, house_no):
+    """Return the slip ref holding the plate for this household, if any."""
+    row = conn.execute(
+        "SELECT slip_ref FROM readback_claims WHERE districts_ref=? AND official=? AND house_no=?",
+        (districts_ref, official, house_no),
+    ).fetchone()
+    return row["slip_ref"] if row else None
+
+
+def claim_household(conn, roads, house_no, slip_ref, team):
+    """Record the plate for one household against a slip; one plate per household."""
+    conn.execute(
+        "INSERT INTO readback_claims (districts_ref, official, house_no, slip_ref, roads_ref, team) VALUES (?,?,?,?,?,?)",
+        (roads["districts_ref"], roads["official"], house_no, slip_ref, roads["ref"], team),
+    )
+
+
 def read_live(conn, reference):
     row = current(conn, reference)
     if row is None or row["withdrawn"]:
@@ -64,6 +81,11 @@ def apply(conn, body, role):
         'roads_revision': roads["revision"],
         **outcome,
     }
+    owner = claim_owner(conn, roads["districts_ref"], roads["official"], house_no)
+    if owner is not None and owner != reference:
+        raise BusinessError("House number already claimed for this street", code="already_claimed")
+    conn.execute("DELETE FROM readback_claims WHERE slip_ref=?", (reference,))
+    claim_household(conn, roads, house_no, reference, source)
     save(conn, reference, observed + 1, 0, source, observed or None, record)
     return dict(current(conn, reference))
 
@@ -120,22 +142,61 @@ def withdraw(conn, body, role):
         raise BusinessError("Revision changed since last inspection", code="stale_revision")
     if old["withdrawn"]:
         return {"ref": reference, "revision": expect, "status": "withdrawn"}
+    conn.execute("DELETE FROM readback_claims WHERE slip_ref=?", (reference,))
     save(conn, reference, expect + 1, 1, reason, expect, old)
     return {"ref": reference, "revision": expect + 1, "status": "withdrawn"}
 
 
+def claim_segment(conn, body, role):
+    """Claim every still-unclaimed household of a registered segment as one atomic box."""
+    reference = require_text(body, "ref", limit=72)
+    source = require_text(body, "source", limit=80, default=role)
+    incoming = require_text(body, "incoming")
+    purpose = require_text(body, "purpose")
+    editions = editions_module.read_live(conn, require_text(body, "editions", limit=80))
+    if editions is None:
+        raise BusinessError("Unavailable editions reference", code="stale_reference")
+    roads = roads_module.read_live(conn, require_text(body, "roads", limit=80))
+    if roads is None:
+        raise BusinessError("Unavailable roads reference", code="stale_reference")
+    step = 1 if roads["parity"] == "both" else 2
+    claimed, taken = [], []
+    for house_no in range(roads["first_no"], roads["last_no"] + 1, step):
+        if claim_owner(conn, roads["districts_ref"], roads["official"], house_no) is not None:
+            taken.append(house_no)
+            continue
+        record = {
+            "house_no": house_no,
+            "incoming": incoming,
+            "purpose": purpose,
+            "editions_ref": editions["ref"],
+            "editions_revision": editions["revision"],
+            "roads_ref": roads["ref"],
+            "roads_revision": roads["revision"],
+            **derive(conn, house_no, incoming, purpose, editions, roads),
+        }
+        claim_household(conn, roads, house_no, f"{reference}-{house_no}", source)
+        save(conn, f"{reference}-{house_no}", 1, 0, source, None, record)
+        claimed.append(house_no)
+    return {"ref": reference, "roads_ref": roads["ref"], "claimed": claimed, "taken": taken}
+
+
 def available(conn, body, role):
     cursor = require_text(body, "after", limit=80, default="", allow_empty=True)
-    maximum = require_int(body, "limit", 1, 100, default=25)
-    candidates = conn.execute(
-        "SELECT ref FROM readbacks_current WHERE ref>? AND withdrawn=0 ORDER BY ref",
-        (cursor,),
+    maximum = require_int(body, "limit", 1, 1000, default=25)
+    official = require_text(body, "official", limit=400, default="", allow_empty=True)
+    sql = (
+        "SELECT r.* FROM readbacks_current AS r"
+        " JOIN editions_current AS e ON e.ref=r.editions_ref AND e.revision=r.editions_revision AND e.withdrawn=0"
+        " JOIN roads_current AS ro ON ro.ref=r.roads_ref AND ro.revision=r.roads_revision AND ro.withdrawn=0"
+        " JOIN districts_current AS d ON d.ref=ro.districts_ref AND d.revision=ro.districts_revision AND d.withdrawn=0"
+        " WHERE r.ref>? AND r.withdrawn=0"
     )
-    entries = []
-    for candidate in candidates:
-        row = read_live(conn, candidate["ref"])
-        if row is not None:
-            entries.append(row)
-            if len(entries) >= maximum:
-                break
+    params = [cursor]
+    if official:
+        sql += " AND ro.official=?"
+        params.append(official)
+    sql += " ORDER BY r.ref LIMIT ?"
+    params.append(maximum)
+    entries = [dict(row) for row in conn.execute(sql, params)]
     return {"entries": entries, "after": entries[-1]["ref"] if len(entries) == maximum else None}

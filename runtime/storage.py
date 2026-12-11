@@ -32,10 +32,10 @@ def initialize(conn):
     known = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='service_metadata'"
     ).fetchone()
-    if known and not migrations and conn.execute(
-        "SELECT 1 FROM service_metadata WHERE name='schema:domain'"
-    ).fetchone():
-        return
+    if known:
+        marker = f"schema:{migrations[-1].name}" if migrations else "schema:domain"
+        if conn.execute("SELECT 1 FROM service_metadata WHERE name=?", (marker,)).fetchone():
+            return
     conn.execute("BEGIN IMMEDIATE")
     try:
         for sql in statements(BASE / "runtime" / "schema.sql"):
@@ -64,6 +64,7 @@ def connect(path=None):
         conn.execute("PRAGMA busy_timeout=8000")
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
         initialize(conn)
     except BaseException:
         conn.close()

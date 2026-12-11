@@ -121,16 +121,18 @@ def withdraw(conn, body, role):
 
 def available(conn, body, role):
     cursor = require_text(body, "after", limit=80, default="", allow_empty=True)
-    maximum = require_int(body, "limit", 1, 100, default=25)
-    candidates = conn.execute(
-        "SELECT ref FROM roads_current WHERE ref>? AND withdrawn=0 ORDER BY ref",
-        (cursor,),
+    maximum = require_int(body, "limit", 1, 1000, default=25)
+    official = require_text(body, "official", limit=400, default="", allow_empty=True)
+    sql = (
+        "SELECT r.* FROM roads_current AS r"
+        " JOIN districts_current AS d ON d.ref=r.districts_ref AND d.revision=r.districts_revision AND d.withdrawn=0"
+        " WHERE r.ref>? AND r.withdrawn=0"
     )
-    entries = []
-    for candidate in candidates:
-        row = read_live(conn, candidate["ref"])
-        if row is not None:
-            entries.append(row)
-            if len(entries) >= maximum:
-                break
+    params = [cursor]
+    if official:
+        sql += " AND r.official=?"
+        params.append(official)
+    sql += " ORDER BY r.ref LIMIT ?"
+    params.append(maximum)
+    entries = [dict(row) for row in conn.execute(sql, params)]
     return {"entries": entries, "after": entries[-1]["ref"] if len(entries) == maximum else None}

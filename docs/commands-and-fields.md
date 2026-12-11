@@ -5,3 +5,4 @@
 - `spoken-alias` 读取 spoken, locale, reviewed, evidence，关联 roads。示例请求 `{"ref": "a-carp", "spoken": "鱼仔巷", "locale": "local", "reviewed": true, "evidence": "北埠老门牌照片第8页", "roads": "road-carp"}`。
 - `address-edition` 读取 edition, effective, approver，关联 aliases。示例请求 `{"ref": "release-north", "edition": 7, "effective": "2026-12-10", "approver": "公共地名审订席", "aliases": "a-carp"}`。
 - `address-slip` 读取 house_no, incoming, purpose，关联 editions, roads。示例请求 `{"ref": "slip-32", "house_no": 32, "incoming": "鱼仔巷三十二号", "purpose": "问路", "editions": "release-north", "roads": "road-carp"}`。
+- `address-slip-batch` 读取 roads, editions, incoming, purpose，把该号段内尚未被领的户整箱签领为留单。示例请求 `{"ref": "box-east", "roads": "road-carp", "editions": "release-north", "incoming": "鲤鱼巷换门牌", "purpose": "换牌"}`。同一街巷同一户只发一块牌；已被领走的户计入 `taken`。

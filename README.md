@@ -11,6 +11,7 @@
 | 方言地名词证 | `spoken-alias` | spoken, locale, reviewed, evidence | key, review_state |
 | 市民词典发布 | `address-edition` | edition, effective, approver | effective_on, approved_terms |
 | 门牌解释留单 | `address-slip` | house_no, incoming, purpose | delivery_form, usage |
+| 门牌整箱签领 | `address-slip-batch` | roads, editions, incoming, purpose | claimed, taken |
 
 首次启动需要 Python 3.11.2，无需安装依赖。数据库默认写到 `data/service.sqlite3`。
 

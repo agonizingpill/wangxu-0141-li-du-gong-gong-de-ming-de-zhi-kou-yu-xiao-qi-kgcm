@@ -27,6 +27,7 @@ OPERATIONS = {
     'withdraw-address-edition': (editions.withdraw, ADMIN),
     'list-address-edition': (editions.available, ALL),
     'address-slip': (readbacks.apply, TEAM),
+    'address-slip-batch': (readbacks.claim_segment, TEAM),
     'inspect-address-slip': (readbacks.inspect, ALL),
     'history-address-slip': (readbacks.history, TEAM),
     'withdraw-address-slip': (readbacks.withdraw, ADMIN),
@@ -54,10 +55,28 @@ NO_REPLAY = frozenset({
     'history-address-edition',
     'withdraw-address-edition',
     'list-address-edition',
-    'address-slip',
     'inspect-address-slip',
     'history-address-slip',
     'withdraw-address-slip',
+    'list-address-slip',
+})
+
+# Pure queries: they open read-only transactions and leave no audit event.
+READS = frozenset({
+    'inspect-district',
+    'history-district',
+    'list-district',
+    'inspect-road-range',
+    'history-road-range',
+    'list-road-range',
+    'inspect-spoken-alias',
+    'history-spoken-alias',
+    'list-spoken-alias',
+    'inspect-address-edition',
+    'history-address-edition',
+    'list-address-edition',
+    'inspect-address-slip',
+    'history-address-slip',
     'list-address-slip',
 })
 
@@ -65,6 +84,7 @@ NO_REPLAY = frozenset({
 from domain import civic_address
 OPERATIONS['interpret-public-address'] = (civic_address.interpret, ('viewer', 'operator', 'admin'))
 NO_REPLAY = NO_REPLAY | {'interpret-public-address'}
+READS = READS | {'interpret-public-address'}
 
 
 OPERATIONS['address-edition'] = (civic_address.commit_edition, ADMIN)
